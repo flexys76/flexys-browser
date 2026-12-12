@@ -1,0 +1,167 @@
+name: Flexys APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Proje dosyalarini olustur
+        run: |
+          mkdir -p app/src/main/java/com/flexys/app app/src/main/assets
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.flexys.app'
+            compileSdk 34
+            defaultConfig { applicationId 'com.flexys.app'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="Flexys" android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/flexys/app/MainActivity.java <<'EOF'
+          package com.flexys.app;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.speech.RecognizerIntent;
+          import android.webkit.*;
+          import android.widget.Toast;
+          import org.json.JSONObject;
+          import java.util.ArrayList;
+
+          public class MainActivity extends Activity {
+            WebView web;
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              web = new WebView(this);
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setDomStorageEnabled(true);
+              web.addJavascriptInterface(this, "App");
+              web.setWebViewClient(new WebViewClient() {
+                public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                  run(new Intent(Intent.ACTION_VIEW, r.getUrl()));
+                  return true;
+                }
+              });
+              web.setWebChromeClient(new WebChromeClient());
+              web.loadUrl("file:///android_asset/index.html");
+              setContentView(web);
+            }
+            void run(Intent i) {
+              try { startActivity(i); }
+              catch (Exception e) { Toast.makeText(this, "Açacak uygulama yok", Toast.LENGTH_SHORT).show(); }
+            }
+            @JavascriptInterface public void gallery() {
+              run(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY));
+            }
+            @JavascriptInterface public void mic() {
+              Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+              i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+              i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
+              runOnUiThread(() -> {
+                try { startActivityForResult(i, 1); }
+                catch (Exception e) { Toast.makeText(this, "Sesli arama yok", Toast.LENGTH_SHORT).show(); }
+              });
+            }
+            protected void onActivityResult(int req, int res, Intent d) {
+              if (req != 1 || res != RESULT_OK || d == null) return;
+              ArrayList<String> l = d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+              if (l != null && !l.isEmpty()) web.evaluateJavascript("heard(" + JSONObject.quote(l.get(0)) + ")", null);
+            }
+          }
+          EOF
+          cat > app/src/main/assets/index.html <<'EOF'
+          <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>
+          body{margin:0;background:#222328;color:#fff;font-family:sans-serif;text-align:center}
+          main{max-width:640px;margin:auto;padding:16px 16px 100px}
+          button,input{font:inherit;color:inherit;border:0;background:none}
+          .top{display:flex;justify-content:space-between;font-size:30px}
+          h1{font-size:76px;font-weight:400;margin:8px 0 20px}
+          .bar{display:flex;align-items:center;background:#35373f;border-radius:50px;padding:14px 18px;font-size:26px}
+          .bar input{flex:1;min-width:0;outline:0;font-size:20px;padding:0 10px}
+          .chips{display:flex;justify-content:center;gap:10px;margin:18px 0}
+          .chips button{background:#2e3037;border-radius:40px;padding:14px 18px}
+          .sites{display:flex;justify-content:space-around}
+          .sites a{color:#fff;text-decoration:none;font-size:13px}
+          .sites img{display:block;width:60px;height:60px;border-radius:14px;background:#fff;margin:0 auto 4px}
+          .wx{display:flex;margin-top:60px;height:230px;border-radius:24px;overflow:hidden;background:linear-gradient(#06246b,#3f86c9 55%,#ffd36b 85%,#b9481c)}
+          .wx div{width:42%;background:#444;border-radius:24px;display:flex;flex-direction:column;justify-content:space-around;font-size:22px}
+          .wx b{font-size:80px;font-weight:400}
+          nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#2b2d33;padding:12px 0}
+          nav button{flex:1;font-size:14px}
+          #hist p{text-align:left;background:#2e3037;border-radius:14px;padding:12px}
+          </style>
+          <main>
+          <div class="top"><button onclick="show('hist')">☰</button><button onclick="setCity()">⚙</button></div>
+          <div id="home">
+          <h1>FLEXYS</h1>
+          <div class="bar"><button onclick="q.value='';q.focus()">+</button><input id="q" enterkeyhint="search" onkeydown="if(event.key=='Enter')go()"><button onclick="App.mic()">🎤</button><button onclick="go()">🔍</button></div>
+          <div class="chips"><button onclick="go('ai')">✨ AI Modu</button><button onclick="go('song')">🎵 Şarkı Ara</button><button onclick="App.gallery()">🖼 Galeri</button></div>
+          <h2>SIK kullanılan siteler</h2>
+          <div class="sites" id="sites"></div>
+          <div class="wx"><div><span id="st">Hava yükleniyor</span><b id="ic">⛅</b><span id="rg"></span></div></div>
+          </div>
+          <div id="hist" hidden></div>
+          </main>
+          <nav><button onclick="show('home')">🏠<br>Ana sayfa</button><button onclick="show('home');q.focus()">🔍<br>Ara</button><button onclick="alert('Yeni bildirim yok')">🔔<br>Bildirimler</button><button onclick="show('hist')">🕘<br>Etkinlik</button></nav>
+          <script>
+          const $=id=>document.getElementById(id), q=$('q');
+          const load=()=>JSON.parse(localStorage.h||'[]');
+          $('sites').innerHTML=[['YouTube','youtube.com'],['TikTok','tiktok.com'],['Spotify','spotify.com'],['Picsart','picsart.com'],['Google','google.com']].map(([n,d])=>`<a href="https://www.${d}"><img alt="" src="https://www.google.com/s2/favicons?sz=128&domain=${d}">${n}</a>`).join('');
+          function go(mode){
+            const t=q.value.trim();
+            if(!t&&mode!='ai'){q.focus();return}
+            if(t)localStorage.h=JSON.stringify([t,...load()].slice(0,30));
+            const e=encodeURIComponent(t);
+            location.href=mode=='song'?'https://www.youtube.com/results?search_query='+e:'https://www.google.com/search?q='+e+(mode=='ai'?'&udm=50':'');
+          }
+          function heard(t){q.value=t;go()}
+          function show(id){
+            $('home').hidden=id!='home';$('hist').hidden=id!='hist';
+            if(id=='hist'){$('hist').textContent='';const l=load();(l.length?l:['Henüz arama yok']).forEach(t=>{const p=document.createElement('p');p.textContent=t;$('hist').append(p)})}
+          }
+          function setCity(){const c=prompt('Şehir',localStorage.city||'İstanbul');if(c){localStorage.city=c;weather()}}
+          async function weather(){
+            const city=localStorage.city||'İstanbul';
+            $('rg').textContent='Bölge: '+city;
+            try{
+              const g=await(await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=tr&name='+encodeURIComponent(city))).json();
+              const {latitude:a,longitude:o}=g.results[0];
+              const c=(await(await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${a}&longitude=${o}&current=temperature_2m,weather_code`)).json()).current;
+              const k=c.weather_code;
+              const [s,i]=k==0?['Güneşli','☀️']:k<4?['Bulutlu','⛅']:k<50?['Sisli','🌫️']:(k>70&&k<78)||k==85||k==86?['Karlı','❄️']:['Yağışlı','🌧️'];
+              $('st').textContent=`${s} ${Math.round(c.temperature_2m)}°`;$('ic').textContent=i;
+            }catch(x){$('st').textContent='Hava alınamadı'}
+          }
+          weather();
+          </script>
+          EOF
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flexys-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
